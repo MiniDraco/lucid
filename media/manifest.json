@@ -1,0 +1,11 @@
+{
+  "tile": 0.05,
+  "byVibe": {
+    "0": "media/vibe_lumen.mp4",
+    "1": "media/vibe_bloom.mp4",
+    "2": "media/vibe_plasma.mp4",
+    "3": "media/vibe_fractl.mp4",
+    "4": "media/vibe_lattix.mp4",
+    "5": "media/vibe_nebula.mp4"
+  }
+}

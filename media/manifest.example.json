@@ -1,0 +1,8 @@
+{
+  "_comment": "Copy to manifest.json and fill in as you generate clips. 'wall' required; 'floor' optional (defaults to wall); 'vibe' 0=LUMEN 1=BLOOM 2=PLASMA 3=FRACTL 4=LATTIX 5=NEBULA. Rooms without an entry use the procedural shader fallback.",
+  "1":   { "wall": "001_wormhole.mp4",  "floor": "001_wormhole_floor.mp4", "vibe": 5 },
+  "2":   { "wall": "002_kaleido.mp4",   "vibe": 1 },
+  "27":  { "wall": "027_plasma_sea.mp4", "vibe": 2 },
+  "70":  { "wall": "070_galactic_core.mp4", "vibe": 5 },
+  "100": { "wall": "100_heartbeat.mp4", "vibe": 2 }
+}

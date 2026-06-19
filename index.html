@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<title>LUCID — VR Drugs Engine</title>
+<style>
+  :root { --fg:#e9f0ff; --dim:#8fa0c8; --accent:#7ce0ff; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; overflow:hidden; background:#000; color:var(--fg);
+    font-family:"Segoe UI",system-ui,sans-serif; -webkit-user-select:none; user-select:none; }
+  #gl { position:fixed; inset:0; display:block; touch-action:none; cursor:crosshair; }
+
+  #hud { position:fixed; inset:0; pointer-events:none; z-index:10;
+    display:flex; flex-direction:column; justify-content:space-between; }
+  .panel { pointer-events:auto; background:rgba(8,12,24,.5); backdrop-filter:blur(14px);
+    border:1px solid rgba(124,224,255,.18); border-radius:16px; }
+
+  #top { display:flex; align-items:center; gap:14px; margin:14px; padding:9px 16px; align-self:flex-start; }
+  #brand { font-weight:800; letter-spacing:3px; font-size:17px;
+    background:linear-gradient(90deg,#7ce0ff,#c79bff,#ff9bd0,#ffd27c);
+    -webkit-background-clip:text; background-clip:text; color:transparent; }
+  #tag { color:var(--dim); font-size:10px; letter-spacing:1px; }
+  #vibe { margin-left:6px; font-size:12px; color:var(--accent); letter-spacing:2px; text-transform:uppercase; }
+  #vibe small { color:var(--dim); letter-spacing:1px; }
+
+  #map { position:fixed; top:14px; right:14px; z-index:11; border-radius:12px;
+    border:1px solid rgba(124,224,255,.2); background:rgba(8,12,24,.5); backdrop-filter:blur(8px); }
+
+  #dock { margin:14px; padding:12px 16px; display:flex; gap:16px; align-items:center; flex-wrap:wrap; align-self:stretch; }
+  .ctl { display:flex; flex-direction:column; gap:5px; flex:1 1 160px; min-width:130px; }
+  .ctl label { font-size:10px; color:var(--dim); letter-spacing:1.5px; text-transform:uppercase; display:flex; justify-content:space-between; }
+  .ctl label var { color:var(--accent); font-style:normal; }
+  input[type=range]{ -webkit-appearance:none; appearance:none; height:5px; border-radius:5px;
+    background:linear-gradient(90deg,#7ce0ff,#c79bff); outline:none; }
+  input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:16px; height:16px; border-radius:50%;
+    background:#fff; box-shadow:0 0 8px var(--accent); cursor:pointer; }
+  #btns { display:flex; gap:8px; flex-wrap:wrap; }
+  button.act { pointer-events:auto; cursor:pointer; color:var(--fg); font-size:12px; letter-spacing:.5px;
+    padding:9px 14px; border-radius:11px; border:1px solid rgba(124,224,255,.25); background:rgba(20,26,44,.6); transition:.18s; }
+  button.act:hover { border-color:var(--accent); background:rgba(30,40,66,.8); }
+  button.act.live { border-color:#9bffc7; color:#9bffc7; box-shadow:0 0 16px rgba(155,255,199,.3); }
+  #vrbtn { background:linear-gradient(160deg,#7ce0ff,#c79bff); color:#06101e; font-weight:700; border:none; }
+  #vrbtn[disabled]{ opacity:.4; filter:grayscale(1); cursor:not-allowed; }
+
+  #cross { position:fixed; left:50%; top:50%; width:6px; height:6px; margin:-3px 0 0 -3px; z-index:9;
+    border-radius:50%; background:rgba(255,255,255,.8); box-shadow:0 0 6px var(--accent); pointer-events:none; opacity:.0; transition:opacity .3s; }
+  #cross.on { opacity:.9; }
+
+  #center { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); z-index:12;
+    text-align:center; pointer-events:none; transition:opacity .6s; }
+  #center .big { font-size:16px; letter-spacing:2px; color:var(--fg); margin-bottom:10px; }
+  #center .row { color:var(--dim); font-size:12px; letter-spacing:1px; line-height:1.9; }
+  kbd { background:rgba(124,224,255,.12); border:1px solid rgba(124,224,255,.3); border-radius:5px; padding:1px 6px; font-size:11px; color:var(--accent); }
+  #center button { pointer-events:auto; margin-top:16px; cursor:pointer; font-size:13px; letter-spacing:1px;
+    padding:11px 22px; border-radius:12px; border:none; font-weight:700; color:#06101e;
+    background:linear-gradient(160deg,#7ce0ff,#c79bff); }
+
+  #flash { position:fixed; inset:0; background:#fff; opacity:0; pointer-events:none; z-index:20; transition:opacity .4s; }
+  #safety { position:fixed; left:14px; bottom:96px; z-index:5; color:#54627f; font-size:9px; letter-spacing:1px; pointer-events:none; max-width:200px; }
+  @media (max-width:560px){ #vibe small{display:none;} .ctl{flex-basis:120px;} }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="flash"></div>
+<div id="cross"></div>
+<canvas id="map" width="150" height="150"></canvas>
+
+<div id="hud">
+  <div id="top" class="panel">
+    <div><div id="brand">LUCID</div><div id="tag">VR DRUGS ENGINE</div></div>
+    <div id="vibe">—<br><small id="room">room 0,0</small></div>
+  </div>
+
+  <div id="dock" class="panel">
+    <div class="ctl">
+      <label>Dose <var id="v-dose">0%</var></label>
+      <input id="s-dose" type="range" min="0" max="100" value="0">
+    </div>
+    <div class="ctl">
+      <label>Warp <var id="v-warp">auto</var></label>
+      <input id="s-warp" type="range" min="0" max="100" value="100">
+    </div>
+    <div id="btns">
+      <button id="audiobtn" class="act">🎤 Audio</button>
+      <button id="trip" class="act">⏱ Auto Trip</button>
+      <button id="regen" class="act">⟳ New Maze</button>
+      <button id="vrbtn" class="act" disabled>VR</button>
+    </div>
+  </div>
+</div>
+
+<div id="center">
+  <div class="big">ENTER THE MAZE</div>
+  <div class="row">
+    <kbd>W A S D</kbd> move &nbsp;·&nbsp; <kbd>← →</kbd> or <kbd>Q E</kbd> turn &nbsp;·&nbsp; <kbd>mouse</kbd> look &nbsp;·&nbsp; <kbd>Shift</kbd> run<br>
+    <kbd>scroll</kbd> dose &nbsp;·&nbsp; <kbd>Space</kbd> rush &nbsp;·&nbsp; <kbd>R</kbd> respawn<br>
+    explore the rooms · find the room with no floor &nbsp;·&nbsp; <b>arrows work without clicking in</b>
+  </div>
+  <button id="enter">click to enter</button>
+</div>
+
+<div id="safety">⚠ photosensitivity warning · flashing, motion & vertigo · this is software, not a substance</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+}}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { VRButton } from 'three/addons/webxr/VRButton.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+
+/* =====================================================================
+   LUCID v2 — explorable psychedelic maze.
+   Procedural grid of rooms joined by doorways. Each room has a "vibe"
+   (a substance palette) that recolors the whole world as you walk into
+   it. One room has no floor — just a glowing plank over the shader sky.
+   Desktop: pointer-lock FPS. VR: smooth stick locomotion + snap turn.
+   ===================================================================== */
+
+/* ---------- palettes (the "substances") ---------- */
+const VIBES = [
+  { name:'LUMEN',  mode:0, hue:0.55, swirl:1.0, tint:[0.5,0.9,1.0] },
+  { name:'BLOOM',  mode:1, hue:0.85, swirl:1.4, tint:[1.0,0.6,0.9] },
+  { name:'PLASMA', mode:2, hue:0.08, swirl:0.7, tint:[1.0,0.7,0.3] },
+  { name:'FRACTL', mode:3, hue:0.45, swirl:1.1, tint:[0.6,1.0,0.7] },
+  { name:'LATTIX', mode:4, hue:0.62, swirl:0.5, tint:[0.7,0.8,1.0] },
+  { name:'NEBULA', mode:5, hue:0.72, swirl:0.9, tint:[0.8,0.7,1.0] },
+];
+
+/* ---------- maze config ---------- */
+const N = 5;           // rooms per side
+const S = 9;           // room size (world units)
+const WALL_H = 3.4;
+const T = 0.3;         // wall thickness
+const DOOR_W = 2.8;
+const DOOR_H = 2.5;
+const OFF = -N*S/2;    // center maze on origin
+const PLAYER_R = 0.45;
+const EYE = 1.6;
+const gx = i => OFF + i*S;          // grid line (x or z)
+const cx = i => OFF + (i+0.5)*S;    // cell center x
+const cz = j => OFF + (j+0.5)*S;    // cell center z
+
+let cells, voidCell, startCell;
+
+/* ---------- shared GLSL ---------- */
+const GLSL_COMMON = /* glsl */`
+  vec3 hsv2rgb(vec3 c){ vec4 K=vec4(1.,2./3.,1./3.,3.);
+    vec3 p=abs(fract(c.xxx+K.xyz)*6.-K.www); return c.z*mix(K.xxx,clamp(p-K.xxx,0.,1.),c.y); }
+  float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+  float noise(vec2 p){ vec2 i=floor(p),f=fract(p);
+    float a=hash(i),b=hash(i+vec2(1,0)),c=hash(i+vec2(0,1)),d=hash(i+vec2(1,1));
+    vec2 u=f*f*(3.-2.*f); return mix(mix(a,b,u.x),mix(c,d,u.x),u.y); }
+  float fbm(vec2 p){ float v=0.,a=.5; mat2 m=mat2(1.6,1.2,-1.2,1.6);
+    for(int i=0;i<5;i++){v+=a*noise(p);p=m*p;a*=.5;} return v; }
+  mat2 rot(float a){ float c=cos(a),s=sin(a); return mat2(c,-s,s,c); }
+`;
+
+/* ---------- renderer / scene / rig ---------- */
+const canvas = document.getElementById('gl');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.xr.enabled = true;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(75, innerWidth/innerHeight, 0.05, 200);
+const player = new THREE.Group();           // dolly: move this to walk
+player.rotation.order = 'YXZ';
+player.add(camera);
+scene.add(player);
+
+/* ---------- surface uniforms (walls + floors share these) ---------- */
+// 1x1 fallback so the video samplers are always bound (uVidAmt=0 -> invisible).
+const blackTex = new THREE.DataTexture(new Uint8Array([0,0,0,255]),1,1,THREE.RGBAFormat);
+blackTex.needsUpdate = true;
+const surf = {
+  uTime:{value:0}, uDose:{value:0}, uHue:{value:0.55}, uSwirl:{value:1},
+  uTint:{value:new THREE.Color(0.5,0.9,1.0)},
+  uBass:{value:0}, uPeak:{value:0},
+  uCam:{value:new THREE.Vector3()}, uFogCol:{value:new THREE.Color(0,0,0.02)}, uFogD:{value:0.035},
+  // video-environment uniforms (walls + floor). uVidAmt 0 = pure procedural.
+  uVidA:{value:blackTex}, uVidB:{value:blackTex}, uVidMix:{value:0}, uVidAmt:{value:0}, uVidTile:{value:0.05},
+};
+
+function surfaceMaterial(kind){ // 0 wall, 1 floor
+  return new THREE.ShaderMaterial({ uniforms:surf, side:THREE.DoubleSide,
+    vertexShader:/* glsl */`
+      varying vec3 vW; varying vec3 vN;
+      void main(){ vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz;
+        vN=normalize(mat3(modelMatrix)*normal);
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+    fragmentShader:/* glsl */`
+      precision highp float; varying vec3 vW; varying vec3 vN;
+      uniform float uTime,uDose,uHue,uBass,uPeak,uFogD; uniform vec3 uTint,uCam,uFogCol;
+      uniform sampler2D uVidA, uVidB; uniform float uVidMix, uVidAmt, uVidTile;
+      ${GLSL_COMMON}
+      void main(){
+        float t=uTime; vec3 col;
+        #if ${kind}==0
+          float f=fbm(vW.xz*0.25 + vW.y*0.2 + t*0.15);
+          float h=uHue + f*0.18 + vW.y*0.03;
+          float pulse=0.5+0.5*sin(t*1.5 + (vW.x+vW.z)*0.6 + uBass*5.0);
+          float stripe=0.5+0.5*sin(vW.y*5.0 - t*2.0 + f*5.0);
+          float val=mix(0.16,1.0,smoothstep(0.0,0.3,uDose))*(0.55+0.45*pulse)*(0.55+0.45*stripe);
+          float diff=0.45+0.55*max(dot(normalize(vN),normalize(vec3(0.4,1.0,0.3))),0.0);
+          col=hsv2rgb(vec3(h,0.72,val))*diff;
+        #else
+          vec2 g=vW.xz;
+          float grid=max(smoothstep(0.46,0.5,abs(fract(g.x)-0.5)),smoothstep(0.46,0.5,abs(fract(g.y)-0.5)));
+          float f=fbm(g*0.2+t*0.1);
+          float rip=0.5+0.5*sin(length(g)*0.5 - t*2.0 + uBass*4.0);
+          float h=uHue+f*0.2;
+          float val=mix(0.1,0.85,smoothstep(0.0,0.3,uDose))*(0.4+0.6*rip);
+          col=hsv2rgb(vec3(h,0.6,val));
+          col+=hsv2rgb(vec3(h+0.4,0.8,1.0))*grid*0.6*mix(0.35,1.0,uDose);
+        #endif
+        // video environment: tiled planar projection (wall uses x+z & y, floor uses xz)
+        vec2 vuv = fract(((${kind})==0 ? vec2(vW.x+vW.z, vW.y) : vW.xz) * uVidTile);
+        vec3 vid = mix(texture2D(uVidA,vuv).rgb, texture2D(uVidB,vuv).rgb, uVidMix);
+        col = mix(col, vid, uVidAmt);
+        col=mix(col,col*uTint,0.3);
+        col+=col*uPeak*1.2;
+        float d=distance(vW,uCam);
+        col=mix(col,uFogCol,clamp(1.0-exp(-d*uFogD),0.0,1.0));
+        col=col/(col+0.8);
+        gl_FragColor=vec4(col,1.0);
+      }`,
+  });
+}
+const wallMat = surfaceMaterial(0);
+const floorMat = surfaceMaterial(1);
+
+/* ---------- video environment: per-room/-vibe wall+floor video, crossfaded ----------
+   Reads media/manifest.json { byRoom:{idx:url}, byVibe:{vibe:url}, tile }.
+   No manifest -> uVidAmt stays 0 -> identical to the procedural look (no regression).
+   Only the current (and briefly the fading-out) clip ever plays. */
+const VENV = { byRoom:null, byVibe:null, cache:new Map(),
+  curUrl:null, curTex:null, pendUrl:null, pendTex:null, mixTarget:0, amtTarget:0, active:false };
+fetch('media/manifest.json').then(r=>r.ok?r.json():null).then(m=>{ if(!m) return;
+  VENV.byRoom=m.byRoom||null; VENV.byVibe=m.byVibe||null; VENV.active=true;
+  if(m.tile){ surf.uVidTile.value=m.tile; }
+}).catch(()=>{});
+function venvTex(url){
+  if(VENV.cache.has(url)) return VENV.cache.get(url);
+  const v=document.createElement('video');
+  v.src=url; v.loop=true; v.muted=true; v.playsInline=true; v.crossOrigin='anonymous'; v.preload='auto';
+  v.setAttribute('playsinline','');
+  const tex=new THREE.VideoTexture(v); tex.wrapS=tex.wrapT=THREE.RepeatWrapping; tex.colorSpace=THREE.SRGBColorSpace;
+  const e={tex,v}; VENV.cache.set(url,e); v.play().catch(()=>{}); return e;
+}
+function venvSetRoom(roomIdx, vibeIdx){
+  if(!VENV.active) return;
+  let url=null;
+  if(VENV.byRoom && VENV.byRoom[roomIdx]!=null) url=VENV.byRoom[roomIdx];
+  else if(VENV.byVibe && VENV.byVibe[vibeIdx]!=null) url=VENV.byVibe[vibeIdx];
+  if(url===VENV.curUrl && !VENV.pendUrl) return;
+  if(VENV.pendTex){ surf.uVidA.value=VENV.pendTex; VENV.curTex=VENV.pendTex; VENV.curUrl=VENV.pendUrl; } // finalize prior fade
+  surf.uVidMix.value=0; VENV.mixTarget=0;
+  if(!url){ VENV.amtTarget=0; VENV.pendUrl=VENV.pendTex=null; return; }   // fade back to procedural
+  const e=venvTex(url);
+  surf.uVidA.value=VENV.curTex||blackTex; surf.uVidB.value=e.tex;
+  VENV.pendTex=e.tex; VENV.pendUrl=url; VENV.mixTarget=1; VENV.amtTarget=1;
+}
+function venvFrame(dt){
+  if(!VENV.active) return;
+  const k=Math.min(1,dt*1.5);
+  surf.uVidAmt.value += (VENV.amtTarget-surf.uVidAmt.value)*k;
+  if(VENV.pendTex){
+    surf.uVidMix.value += (VENV.mixTarget-surf.uVidMix.value)*k;
+    if(surf.uVidMix.value>0.985){
+      surf.uVidA.value=VENV.pendTex; VENV.curTex=VENV.pendTex; VENV.curUrl=VENV.pendUrl;
+      surf.uVidB.value=blackTex; surf.uVidMix.value=0; VENV.pendTex=VENV.pendUrl=null;
+      VENV.cache.forEach(e=>{ if(e.tex!==VENV.curTex){ try{e.v.pause();}catch(_){} } });
+    }
+  }
+}
+
+/* plank: bright + dose-independent so it's always visible over the void */
+const plankMat = new THREE.ShaderMaterial({ uniforms:surf,
+  vertexShader:wallMat.vertexShader,
+  fragmentShader:/* glsl */`
+    precision highp float; varying vec3 vW; varying vec3 vN;
+    uniform float uTime,uHue,uPeak,uBass; uniform vec3 uTint;
+    ${GLSL_COMMON}
+    void main(){
+      vec2 g=vW.xz; float f=fbm(g*0.4+uTime*0.2);
+      float edge=max(smoothstep(0.35,0.5,abs(fract(g.x)-0.5)),smoothstep(0.35,0.5,abs(fract(g.y)-0.5)));
+      float h=uHue+f*0.2;
+      float flow=0.5+0.5*sin(g.x+g.y*0.5 - uTime*3.0 + uBass*4.0);
+      vec3 col=hsv2rgb(vec3(h,0.6,0.55+0.35*flow));
+      col+=hsv2rgb(vec3(h+0.5,0.9,1.0))*edge*1.4;     // glowing rails
+      col=mix(col,col*uTint,0.25); col+=col*uPeak*1.5;
+      col=col/(col+0.8); gl_FragColor=vec4(col,1.0);
+    }`,
+});
+
+/* ---------- dome sky (the trippy backdrop, visible through doors & below void) ---------- */
+const sky = {
+  uTime:{value:0}, uDose:{value:0}, uSpeed:{value:1}, uHue:{value:0.55}, uSwirl:{value:1},
+  uMode:{value:0}, uTint:{value:new THREE.Color(0.5,0.9,1.0)},
+  uBass:{value:0}, uTreble:{value:0}, uPeak:{value:0},
+};
+const dome = new THREE.Mesh(new THREE.SphereGeometry(120,64,48),
+  new THREE.ShaderMaterial({ side:THREE.BackSide, depthWrite:false, uniforms:sky,
+    vertexShader:`varying vec3 vDir; void main(){ vDir=normalize(position);
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:/* glsl */`
+      precision highp float; varying vec3 vDir;
+      uniform float uTime,uDose,uSpeed,uHue,uSwirl,uBass,uTreble,uPeak; uniform int uMode; uniform vec3 uTint;
+      const float PI=3.14159265359; ${GLSL_COMMON}
+      void main(){
+        vec3 d=normalize(vDir);
+        vec2 uv=vec2(atan(d.z,d.x)/PI, asin(clamp(d.y,-1.,1.))/(PI*0.5));
+        float t=uTime*uSpeed*0.4, dose=uDose, pulse=1.0+0.3*uBass+0.6*uPeak; vec3 col;
+        if(uMode==0){ float r=length(uv)+1e-4,ang=atan(uv.y,uv.x),tun=0.6/r;
+          float f=fbm(vec2(ang*(1.5+dose*3.)+sin(t+tun)*uSwirl,tun+t*2.)*3.);
+          float rings=0.5+0.5*sin(tun*8.-t*5.+f*6.);
+          col=hsv2rgb(vec3(uHue+f*0.25+tun*0.1+uTreble*0.2,0.8,rings*pulse));
+          col+=vec3(1.,0.9,0.8)*pow(rings,6.)*0.5; col*=smoothstep(0.,0.4,r); }
+        else if(uMode==1){ float seg=mix(4.,12.,dose),ang=atan(uv.y,uv.x),r=length(uv);
+          ang=abs(mod(ang,2.*PI/seg)-PI/seg); vec2 k=vec2(cos(ang),sin(ang))*r; k*=rot(t*uSwirl*0.5);
+          float f=fbm(k*4.+t),petal=0.5+0.5*sin(seg*atan(k.y,k.x)+r*10.-t*3.+f*4.);
+          col=hsv2rgb(vec3(uHue+r*0.3+f*0.2,0.9,petal*pulse)); }
+        else if(uMode==2){ vec2 p=uv*3.;
+          for(float i=1.;i<5.;i++){ p+=uSwirl*vec2(0.6/i*sin(i*1.5*p.y+t+i),0.6/i*cos(i*1.5*p.x+t*1.1)); }
+          float v=sin(p.x+p.y+uBass*4.); col=hsv2rgb(vec3(uHue+0.5+0.5*sin(p.x*0.5+t)+v*0.15,0.85,(0.6+0.4*v)*pulse)); }
+        else if(uMode==3){ float zoom=exp(-mod(t*0.15,6.))*(3.-dose*1.5);
+          vec2 c=uv*zoom*1.3+vec2(-0.5,0.),jc=vec2(0.355+0.1*sin(t*0.3),0.355+0.1*cos(t*0.27)),z=c;
+          float it=0.,m=0.; for(int i=0;i<48;i++){ z=vec2(z.x*z.x-z.y*z.y,2.*z.x*z.y)+jc; m=dot(z,z); if(m>4.)break; it++; }
+          float sm=it-log2(log2(m)+1.); float b=(it>=47.)?0.:(0.4+0.6*sin(sm*0.4));
+          col=hsv2rgb(vec3(uHue+sm*0.03+uTreble*0.2,0.9,b*pulse)); }
+        else if(uMode==4){ vec2 p=uv*1.5; p*=rot(t*0.1*uSwirl);
+          float br=1.+0.4*sin(t*1.5+uBass*3.)*dose; vec2 gg=fract(p*8.*br)-0.5;
+          float cell=1.-smoothstep(0.,0.45,length(gg));
+          float grid=max(smoothstep(0.46,0.5,abs(fract(p.x*8.*br)-0.5)),smoothstep(0.46,0.5,abs(fract(p.y*8.*br)-0.5)));
+          col=hsv2rgb(vec3(uHue+fbm(p*2.+t*0.5)*0.3,0.8,(cell*1.2+grid*0.6)*pulse)); }
+        else { vec2 p=uv*2.+vec2(t*0.05,0.); float cloud=pow(fbm(p*1.5+fbm(p*0.7-t*0.1)*2.),1.5);
+          float stars=pow(hash(floor(uv*420.)),60.)*(0.5+0.5*sin(t*3.+uv.x*50.));
+          col=hsv2rgb(vec3(uHue+cloud*0.4,0.7,cloud*1.4*pulse)); col+=vec3(1.)*stars*2.; }
+        col=mix(col,col*uTint,0.25);
+        col*=mix(0.18,1.0,smoothstep(0.0,0.25,dose));
+        col+=col*uPeak*1.5; col=col/(col+vec3(0.7)); col=pow(col,vec3(0.85));
+        gl_FragColor=vec4(col,1.);
+      }`,
+  }));
+dome.frustumCulled=false; scene.add(dome);
+
+/* ---------- maze build ---------- */
+let wallSegs = [];          // {ax,az,bx,bz} for collision
+let floorMeshes = [];       // raycast targets for ground
+let mazeGroup = null;
+let delights = [];          // active per-room delight updaters
+
+function genMaze(){
+  cells = [];
+  for(let i=0;i<N;i++){ cells[i]=[]; for(let j=0;j<N;j++)
+    cells[i][j]={ N:true,S:true,E:true,W:true, visited:false, vibe:(Math.random()*VIBES.length)|0 }; }
+  // recursive backtracker
+  const stack=[[0,0]]; cells[0][0].visited=true;
+  const dirs=[['N',0,-1,'S'],['S',0,1,'N'],['E',1,0,'W'],['W',-1,0,'E']];
+  while(stack.length){
+    const [i,j]=stack[stack.length-1];
+    const opts=dirs.filter(([,dx,dy])=>{ const ni=i+dx,nj=j+dy;
+      return ni>=0&&ni<N&&nj>=0&&nj<N&&!cells[ni][nj].visited; });
+    if(!opts.length){ stack.pop(); continue; }
+    const [d,dx,dy,od]=opts[(Math.random()*opts.length)|0];
+    const ni=i+dx,nj=j+dy;
+    cells[i][j][d]=false; cells[ni][nj][od]=false; cells[ni][nj].visited=true;
+    stack.push([ni,nj]);
+  }
+  startCell=[0,0];
+  cells[startCell[0]][startCell[1]].vibe=0;
+  assignDelights();
+}
+
+function buildMaze(){
+  if(mazeGroup){ scene.remove(mazeGroup); mazeGroup.traverse(o=>{ if(o.geometry)o.geometry.dispose(); }); }
+  mazeGroup=new THREE.Group(); scene.add(mazeGroup);
+  wallSegs=[]; floorMeshes=[];
+  const wallGeo=[], floorGeo=[], plankGeo=[];
+
+  function box(w,h,dp,x,y,z){ const g=new THREE.BoxGeometry(w,h,dp); g.translate(x,y,z); return g; }
+
+  // build a wall along an edge. horiz: along x at z=c, from x0..x1. else along z at x=c from z0..z1.
+  function wall(horiz, c, a0, a1, open){
+    const mid=(a0+a1)/2;
+    if(!open){
+      if(horiz){ wallGeo.push(box(a1-a0,WALL_H,T,mid,WALL_H/2,c)); wallSegs.push({ax:a0,az:c,bx:a1,bz:c}); }
+      else     { wallGeo.push(box(T,WALL_H,a1-a0,c,WALL_H/2,mid)); wallSegs.push({ax:c,az:a0,bx:c,bz:a1}); }
+      return;
+    }
+    const side=( (a1-a0)-DOOR_W )/2;            // length of each post
+    const l0=a0, l1=a0+side, r0=a1-side, r1=a1;
+    if(horiz){
+      wallGeo.push(box(side,WALL_H,T,(l0+l1)/2,WALL_H/2,c));
+      wallGeo.push(box(side,WALL_H,T,(r0+r1)/2,WALL_H/2,c));
+      wallGeo.push(box(DOOR_W,WALL_H-DOOR_H,T,mid,DOOR_H+(WALL_H-DOOR_H)/2,c)); // lintel
+      wallSegs.push({ax:l0,az:c,bx:l1,bz:c},{ax:r0,az:c,bx:r1,bz:c});
+    } else {
+      wallGeo.push(box(T,WALL_H,side,c,WALL_H/2,(l0+l1)/2));
+      wallGeo.push(box(T,WALL_H,side,c,WALL_H/2,(r0+r1)/2));
+      wallGeo.push(box(T,WALL_H-DOOR_H,DOOR_W,c,DOOR_H+(WALL_H-DOOR_H)/2,mid));
+      wallSegs.push({ax:c,az:l0,bx:c,bz:l1},{ax:c,az:r0,bx:c,bz:r1});
+    }
+  }
+
+  for(let i=0;i<N;i++) for(let j=0;j<N;j++){
+    // N edge (top) -> render for every cell; open if connected north
+    wall(true, gz(j), gx(i), gx(i+1), j>0 && !cells[i][j].N);
+    // W edge (left)
+    wall(false, gx(i), gz(j), gz(j+1), i>0 && !cells[i][j].W);
+    if(j===N-1) wall(true, gz(N), gx(i), gx(i+1), false);   // bottom boundary
+    if(i===N-1) wall(false, gx(N), gz(j), gz(j+1), false);  // right boundary
+
+    // floor (skip the void room — it gets a plank instead)
+    const isVoid = cells[i][j].delight==='VOID';
+    if(!isVoid){ floorGeo.push(box(S,0.2,S,cx(i),-0.1,cz(j))); }
+    else {
+      // plank crossing: center pad + a strip toward each open doorway
+      const PW=1.9;
+      plankGeo.push(box(PW,0.2,PW,cx(i),-0.1,cz(j)));
+      if(j>0 && !cells[i][j].N) plankGeo.push(box(PW,0.2,S/2, cx(i),-0.1,(cz(j)+gz(j))/2 ));
+      if(j<N-1 && !cells[i][j].S) plankGeo.push(box(PW,0.2,S/2, cx(i),-0.1,(cz(j)+gz(j+1))/2 ));
+      if(i>0 && !cells[i][j].W) plankGeo.push(box(S/2,0.2,PW, (cx(i)+gx(i))/2,-0.1,cz(j) ));
+      if(i<N-1 && !cells[i][j].E) plankGeo.push(box(S/2,0.2,PW, (cx(i)+gx(i+1))/2,-0.1,cz(j) ));
+    }
+  }
+  function gz(j){ return OFF + j*S; }   // hoisted is fine; mirror of gx
+
+  const wm=new THREE.Mesh(mergeGeometries(wallGeo), wallMat); mazeGroup.add(wm);
+  const fm=new THREE.Mesh(mergeGeometries(floorGeo), floorMat); mazeGroup.add(fm); floorMeshes.push(fm);
+  if(plankGeo.length){ const pm=new THREE.Mesh(mergeGeometries(plankGeo), plankMat); mazeGroup.add(pm); floorMeshes.push(pm); }
+
+  // populate delight rooms with their props
+  delights=[];
+  for(let i=0;i<N;i++) for(let j=0;j<N;j++){
+    const dn=cells[i][j].delight; if(!dn) continue;
+    const def=DELIGHTS.find(d=>d.name===dn); if(!def||!def.build) continue;
+    const g=new THREE.Group(); g.position.set(cx(i),0,cz(j)); mazeGroup.add(g);
+    const up=def.build(g); if(up) delights.push(up);
+  }
+}
+function gz(j){ return OFF + j*S; }
+
+/* ============================================================
+   DIGITAL DELIGHTS — each doorway has a chance to open into one
+   of these. A delight = a builder that fills a room with props +
+   returns an update(dt,t,bass,dose) fn. All props are local to a
+   group already positioned at the room centre.
+   ============================================================ */
+function glow(color, opacity=1, additive=true){
+  return new THREE.MeshBasicMaterial({ color, transparent:true, opacity,
+    blending: additive?THREE.AdditiveBlending:THREE.NormalBlending, depthWrite:false }); }
+
+function trippyObjMat(){
+  return new THREE.ShaderMaterial({ uniforms:{ uT:{value:0}, uHue:{value:0.4}, uBass:{value:0} },
+    vertexShader:`varying vec3 vN; varying vec3 vP;
+      void main(){ vN=normalize(normalMatrix*normal); vec4 mv=modelViewMatrix*vec4(position,1.);
+        vP=mv.xyz; gl_Position=projectionMatrix*mv; }`,
+    fragmentShader:`precision highp float; varying vec3 vN; varying vec3 vP;
+      uniform float uT,uHue,uBass; ${GLSL_COMMON}
+      void main(){ vec3 n=normalize(vN); vec3 v=normalize(-vP);
+        float fres=pow(1.0-max(dot(n,v),0.0),2.0);
+        float band=0.5+0.5*sin(n.y*8.0+uT*2.0+uBass*4.0);
+        vec3 col=hsv2rgb(vec3(uHue+n.x*0.2+band*0.15,0.8,0.4+band*0.6));
+        col+=hsv2rgb(vec3(uHue+0.5,0.9,1.0))*fres; gl_FragColor=vec4(col,1.0); }` });
+}
+
+const DELIGHTS = [
+  { name:'VOID', label:'THE VOID', vibe:0, build(g){          // plank over the sky + drifting rings
+      const rings=[];
+      for(let k=0;k<3;k++){ const m=new THREE.Mesh(new THREE.TorusGeometry(1.6+k*0.6,0.035,8,80),
+          glow(new THREE.Color().setHSL(0.55+k*0.08,0.85,0.6),0.8));
+        m.rotation.set(k*1.1,k*0.7,0); m.position.y=1.5; g.add(m); rings.push({m,sp:(k%2?1:-1)*(0.2+k*0.12)}); }
+      const shards=[];
+      for(let k=0;k<8;k++){ const s=new THREE.Mesh(new THREE.OctahedronGeometry(0.18+Math.random()*0.15),
+          glow(new THREE.Color().setHSL(0.55+Math.random()*0.2,0.8,0.6),0.7));
+        s.position.set((Math.random()-0.5)*7,-1-Math.random()*6,(Math.random()-0.5)*7); g.add(s);
+        shards.push({s,sp:0.3+Math.random()*0.6,r:Math.random()*6}); }
+      return (dt,t)=>{ rings.forEach(o=>{ o.m.rotation.z=t*o.sp; o.m.rotation.x+=dt*o.sp*0.3; });
+        shards.forEach(o=>{ o.s.rotation.y=t*o.sp; o.s.position.y+=dt*o.sp; if(o.s.position.y>2)o.s.position.y=-7; }); };
+    }},
+
+  { name:'ORBS', label:'ORB GARDEN', vibe:1, build(g){        // orbiting bobbing glow spheres
+      const orbs=[], n=6;
+      for(let k=0;k<n;k++){ const c=new THREE.Color().setHSL(k/n,0.85,0.6);
+        const m=new THREE.Mesh(new THREE.SphereGeometry(0.34,18,18), glow(c,0.95));
+        const halo=new THREE.Mesh(new THREE.SphereGeometry(0.62,16,16), glow(c,0.22));
+        const o=new THREE.Group(); o.add(m,halo); g.add(o);
+        orbs.push({o, r:1.4+k*0.32, base:k/n*6.283, sp:0.4+k*0.08}); }
+      return (dt,t,bass)=>{ orbs.forEach(O=>{ const a=O.base+t*O.sp;
+        O.o.position.set(Math.cos(a)*O.r, 1.4+Math.sin(t*0.8+O.r)*0.5, Math.sin(a)*O.r);
+        O.o.scale.setScalar(1+bass*0.9); }); };
+    }},
+
+  { name:'GRID', label:'THE GRID', vibe:4, build(g){          // neon tron wireframes
+      const box=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(8,3.2,8)),
+        new THREE.LineBasicMaterial({color:0x00ffcc, transparent:true, opacity:0.45}));
+      box.position.y=1.6; g.add(box);
+      const knot=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.TorusKnotGeometry(1.0,0.33,72,10)),
+        new THREE.LineBasicMaterial({color:0x80ffff}));
+      knot.position.y=1.7; g.add(knot);
+      return (dt,t,bass)=>{ knot.rotation.set(t*0.3,t*0.6,0); knot.scale.setScalar(1+bass*0.5); };
+    }},
+
+  { name:'LIQUID', label:'THE POOL', vibe:2, build(g){        // undulating glowing pool
+      const geo=new THREE.PlaneGeometry(8.6,8.6,48,48); geo.rotateX(-Math.PI/2);
+      const mat=new THREE.ShaderMaterial({ transparent:true, side:THREE.DoubleSide,
+        uniforms:{ uT:{value:0}, uHue:{value:0.08}, uBass:{value:0} },
+        vertexShader:`varying float vH; varying vec2 vUv; uniform float uT,uBass;
+          void main(){ vUv=uv; vec3 p=position;
+            float w=sin(p.x*1.4+uT*1.5)*0.15+sin(p.z*1.1-uT*1.1)*0.15+sin((p.x+p.z)*0.8+uT)*0.1*(1.0+uBass*2.0);
+            p.y+=w; vH=w; gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.); }`,
+        fragmentShader:`precision highp float; varying float vH; varying vec2 vUv; uniform float uHue,uT; ${GLSL_COMMON}
+          void main(){ float c=0.5+0.5*sin(vUv.x*22.+uT*2.)*sin(vUv.y*22.-uT*1.5);
+            vec3 col=hsv2rgb(vec3(uHue+vH*0.5+c*0.1,0.7,0.45+vH*1.6+c*0.3));
+            gl_FragColor=vec4(col,0.85); }` });
+      const mesh=new THREE.Mesh(geo,mat); mesh.position.y=0.1; g.add(mesh);
+      return (dt,t,bass)=>{ mat.uniforms.uT.value=t; mat.uniforms.uBass.value=bass; mat.uniforms.uHue.value=curVibe.hue; };
+    }},
+
+  { name:'MONOLITH', label:'MONOLITH', vibe:3, build(g){      // floating audio-reactive centerpiece
+      const mat=trippyObjMat();
+      const m=new THREE.Mesh(new THREE.IcosahedronGeometry(1.35,1), mat); m.position.y=1.75; g.add(m);
+      const c=new THREE.Color().setHSL(0.5,0.9,0.6);
+      const halo=new THREE.Mesh(new THREE.IcosahedronGeometry(1.8,1), glow(c,0.12)); halo.position.y=1.75; g.add(halo);
+      return (dt,t,bass)=>{ m.rotation.set(t*0.25,t*0.4,0); m.position.y=1.75+Math.sin(t*0.7)*0.25;
+        m.scale.setScalar(1+bass*0.4); mat.uniforms.uT.value=t; mat.uniforms.uBass.value=bass; mat.uniforms.uHue.value=curVibe.hue;
+        halo.position.y=m.position.y; halo.scale.setScalar(1+bass*0.5); };
+    }},
+
+  { name:'LANTERNS', label:'LANTERN DRIFT', vibe:1, build(g){ // warm cubes rising like fireflies
+      const L=[], n=16;
+      for(let k=0;k<n;k++){ const c=new THREE.Color().setHSL(0.07+Math.random()*0.08,0.9,0.6);
+        const m=new THREE.Mesh(new THREE.BoxGeometry(0.3,0.42,0.3), glow(c,0.95,false));
+        const halo=new THREE.Mesh(new THREE.SphereGeometry(0.5,12,12), glow(c,0.18));
+        const o=new THREE.Group(); o.add(m,halo);
+        o.position.set((Math.random()-0.5)*7, Math.random()*3.3, (Math.random()-0.5)*7); g.add(o);
+        L.push({o, sp:0.25+Math.random()*0.4, ph:Math.random()*6.28}); }
+      return (dt,t)=>{ L.forEach(o=>{ o.o.position.y+=dt*o.sp; if(o.o.position.y>3.4)o.o.position.y=0;
+        o.o.position.x+=Math.sin(t+o.ph)*dt*0.4; }); };
+    }},
+
+  { name:'STARFIELD', label:'STARFIELD', vibe:5, build(g){    // a galaxy you walk through
+      const C=520, pos=new Float32Array(C*3), col=new Float32Array(C*3);
+      for(let k=0;k<C;k++){ pos[k*3]=(Math.random()-0.5)*8; pos[k*3+1]=Math.random()*3.3+0.1; pos[k*3+2]=(Math.random()-0.5)*8;
+        const c=new THREE.Color().setHSL(0.55+Math.random()*0.25,0.7,0.55+Math.random()*0.4);
+        col[k*3]=c.r; col[k*3+1]=c.g; col[k*3+2]=c.b; }
+      const geo=new THREE.BufferGeometry();
+      geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
+      geo.setAttribute('color',new THREE.BufferAttribute(col,3));
+      const mat=new THREE.PointsMaterial({ size:0.09, vertexColors:true, transparent:true,
+        blending:THREE.AdditiveBlending, depthWrite:false, sizeAttenuation:true });
+      const pts=new THREE.Points(geo,mat); g.add(pts);
+      return (dt,t,bass)=>{ pts.rotation.y=t*0.05; mat.size=0.09+bass*0.07; };
+    }},
+];
+
+function assignDelights(){
+  let hasVoid=false;
+  for(let i=0;i<N;i++) for(let j=0;j<N;j++){
+    cells[i][j].delight=null;
+    if(i===startCell[0] && j===startCell[1]) continue;
+    if(Math.random()<0.45){
+      const d=DELIGHTS[(Math.random()*DELIGHTS.length)|0];
+      cells[i][j].delight=d.name; cells[i][j].vibe=d.vibe;
+      if(d.name==='VOID') hasVoid=true;
+    }
+  }
+  if(!hasVoid){ let i,j; do{ i=(Math.random()*N)|0; j=(Math.random()*N)|0; }
+    while(i===startCell[0]&&j===startCell[1]);
+    cells[i][j].delight='VOID'; cells[i][j].vibe=0; }
+}
+
+function spawn(){
+  const [si,sj]=startCell;
+  player.position.set(cx(si), 0, cz(sj));
+  // face whichever doorway is open so you're never staring at a wall on spawn
+  const c=cells[si][sj];
+  let dirYaw = Math.PI;                       // default +z (south)
+  if(!c.E && si<N-1) dirYaw=-Math.PI/2;       // east  (+x)
+  else if(!c.W && si>0) dirYaw=Math.PI/2;     // west  (-x)
+  else if(!c.S && sj<N-1) dirYaw=Math.PI;     // south (+z)
+  else if(!c.N && sj>0) dirYaw=0;             // north (-z)
+  vy=0; yaw=dirYaw; pitch=0; player.rotation.y=yaw;
+}
+
+/* ---------- state ---------- */
+let yaw=Math.PI, pitch=0, vy=0;
+const keys={};
+const st = { dose:0.35, doseTarget:0.35, warp:1, peak:0, autoTrip:false, tripStart:0, captured:false };
+const curVibe = { hue:0.55, swirl:1, mode:0, tint:new THREE.Color(0.5,0.9,1) };
+let lastVibeIdx=-1, lastCell=-1;
+
+/* ---------- ground ray ---------- */
+const downRay=new THREE.Raycaster(); downRay.far=0.8;
+const DOWN=new THREE.Vector3(0,-1,0);
+function groundUpdate(dt){
+  const stepUp=0.6;
+  downRay.set(new THREE.Vector3(player.position.x, player.position.y+stepUp, player.position.z), DOWN);
+  downRay.far=stepUp+0.15;
+  const hits=downRay.intersectObjects(floorMeshes,false);
+  if(hits.length){ player.position.y=hits[0].point.y; vy=0; }
+  else { vy-=14*dt; player.position.y+=vy*dt; }
+  if(player.position.y<-25){ spawn(); }   // fell off the plank → respawn
+}
+
+/* ---------- collision (circle vs wall segments) ---------- */
+function collide(){
+  const minD=PLAYER_R+T/2;
+  for(let it=0;it<2;it++) for(const s of wallSegs){
+    const px=player.position.x, pz=player.position.z;
+    const dx=s.bx-s.ax, dz=s.bz-s.az, L2=dx*dx+dz*dz;
+    let tt=L2?((px-s.ax)*dx+(pz-s.az)*dz)/L2:0; tt=Math.max(0,Math.min(1,tt));
+    const qx=s.ax+dx*tt, qz=s.az+dz*tt;
+    let nx=px-qx, nz=pz-qz; const d=Math.hypot(nx,nz);
+    if(d<minD && d>1e-5){ nx/=d; nz/=d; const push=minD-d;
+      player.position.x+=nx*push; player.position.z+=nz*push; }
+  }
+}
+
+/* ---------- locomotion ---------- */
+const tmpDir=new THREE.Vector3();
+function forwardDir(){
+  if(renderer.xr.isPresenting){ renderer.xr.getCamera().getWorldDirection(tmpDir); }
+  else { tmpDir.set(0,0,-1).applyEuler(new THREE.Euler(0,yaw,0)); }
+  tmpDir.y=0; tmpDir.normalize(); return tmpDir;
+}
+function move(dt){
+  // keyboard turning (works without mouse capture)
+  let turn=0;
+  if(keys['arrowleft']||keys['q'])turn+=1; if(keys['arrowright']||keys['e'])turn-=1;
+  if(turn && !renderer.xr.isPresenting){ yaw+=turn*2.4*dt; player.rotation.y=yaw; }
+
+  let mx=0, mz=0, run=keys['shift']?1.8:1;
+  if(keys['w']||keys['arrowup'])mz+=1; if(keys['s']||keys['arrowdown'])mz-=1; if(keys['a'])mx-=1; if(keys['d'])mx+=1;
+  // VR sticks
+  if(renderer.xr.isPresenting){ const ses=renderer.xr.getSession();
+    if(ses) for(const src of ses.inputSources){ const g=src.gamepad; if(!g)continue;
+      const ax=g.axes; if(ax.length>=4){
+        if(src.handedness==='left'||src.handedness===''){ mx+=ax[2]; mz-=ax[3]; }
+        if(src.handedness==='right'){ snapTurn(ax[2]); }
+      } } }
+  const len=Math.hypot(mx,mz); if(len<0.001) return;
+  mx/=len; mz/=len;
+  const f=forwardDir(); const rx=-f.z, rz=f.x;   // right = forward rotated 90°
+  const spd=3.2*run*dt;
+  player.position.x += (f.x*mz + rx*mx)*spd;
+  player.position.z += (f.z*mz + rz*mx)*spd;
+}
+let snapCd=0;
+function snapTurn(v){ if(snapCd>0)return; if(Math.abs(v)>0.7){ yaw-=Math.sign(v)*Math.PI/4; player.rotation.y=yaw; snapCd=0.3; } }
+
+/* ---------- vibe per room ---------- */
+function vibeUpdate(dt){
+  let ci=Math.floor((player.position.x-OFF)/S), cj=Math.floor((player.position.z-OFF)/S);
+  ci=Math.max(0,Math.min(N-1,ci)); cj=Math.max(0,Math.min(N-1,cj));
+  const idx=cells[ci][cj].vibe, V=VIBES[idx];
+  const dn=cells[ci][cj].delight;
+  const cellKey=ci*100+cj;
+  if(cellKey!==lastCell){ lastCell=cellKey; lastVibeIdx=idx; curVibe.mode=V.mode; sky.uMode.value=V.mode;
+    const def=dn?DELIGHTS.find(d=>d.name===dn):null;
+    document.getElementById('vibe').firstChild.textContent = def?def.label:V.name;
+    document.getElementById('room').textContent=`room ${ci},${cj}`+(def?' · delight':'');
+    venvSetRoom(ci*N+cj, idx); }
+  const k=Math.min(1,dt*2.5);
+  curVibe.hue += (V.hue-curVibe.hue)*k;
+  curVibe.swirl += (V.swirl-curVibe.swirl)*k;
+  curVibe.tint.lerp(new THREE.Color(V.tint[0],V.tint[1],V.tint[2]), k);
+}
+
+/* ---------- HUD wiring ---------- */
+const sDose=document.getElementById('s-dose'), vDose=document.getElementById('v-dose');
+const sWarp=document.getElementById('s-warp'), vWarp=document.getElementById('v-warp');
+function setDose(v){ v=Math.max(0,Math.min(1,v)); st.doseTarget=v; sDose.value=Math.round(v*100); vDose.textContent=Math.round(v*100)+'%'; }
+sDose.oninput=()=>{ st.doseTarget=sDose.value/100; vDose.textContent=sDose.value+'%'; };
+sWarp.oninput=()=>{ st.warp=sWarp.value/100; vWarp.textContent=sWarp.value+'%'; };
+
+const flash=document.getElementById('flash');
+function rush(){ st.peak=1; flash.style.opacity='0.45'; setTimeout(()=>flash.style.opacity='0',120); }
+
+document.getElementById('regen').onclick=()=>{ genMaze(); buildMaze(); spawn(); lastVibeIdx=-1; lastCell=-1; };
+
+/* auto trip */
+const tripBtn=document.getElementById('trip'); const TRIP=120;
+tripBtn.onclick=()=>{ st.autoTrip=!st.autoTrip; tripBtn.classList.toggle('live',st.autoTrip);
+  tripBtn.textContent=st.autoTrip?'⏱ Tripping…':'⏱ Auto Trip'; if(st.autoTrip)st.tripStart=performance.now(); };
+function autoTrip(now){ if(!st.autoTrip)return; const t=((now-st.tripStart)/1000)/TRIP;
+  if(t>=1){ st.autoTrip=false; tripBtn.classList.remove('live'); tripBtn.textContent='⏱ Auto Trip'; setDose(0.15); return; }
+  let d; if(t<0.2)d=t/0.2*0.7; else if(t<0.75)d=0.7+0.25*Math.sin(t*25); else d=0.95*(1-(t-0.75)/0.25);
+  setDose(d); if(t>0.2&&t<0.75&&Math.sin(t*55)>0.985)rush(); }
+
+/* audio */
+let analyser=null, freq=null; const audioBtn=document.getElementById('audiobtn');
+audioBtn.onclick=async()=>{ if(analyser){ analyser=null; audioBtn.classList.remove('live'); audioBtn.textContent='🎤 Audio'; return; }
+  try{ const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    const ctx=new (window.AudioContext||window.webkitAudioContext)(); const src=ctx.createMediaStreamSource(stream);
+    analyser=ctx.createAnalyser(); analyser.fftSize=512; analyser.smoothingTimeConstant=0.8; src.connect(analyser);
+    freq=new Uint8Array(analyser.frequencyBinCount); audioBtn.classList.add('live'); audioBtn.textContent='🎤 Listening';
+  }catch(e){ alert('Mic blocked — audio reactivity needs microphone permission.'); } };
+function readAudio(){ if(!analyser){ sky.uBass.value*=0.92; sky.uTreble.value*=0.92; surf.uBass.value*=0.92; return; }
+  analyser.getByteFrequencyData(freq); const n=freq.length; let bass=0,treb=0;
+  for(let i=0;i<n;i++){ const v=freq[i]/255; if(i<n*0.12)bass+=v; else if(i>n*0.5)treb+=v; }
+  bass/=n*0.12; treb/=n*0.5; const L=(a,b)=>a+(b-a)*0.3;
+  sky.uBass.value=L(sky.uBass.value,bass); sky.uTreble.value=L(sky.uTreble.value,treb); surf.uBass.value=sky.uBass.value; }
+
+/* ---------- input ---------- */
+const center=document.getElementById('center'), cross=document.getElementById('cross');
+function capture(){ canvas.requestPointerLock&&canvas.requestPointerLock(); }
+document.getElementById('enter').onclick=capture;
+canvas.addEventListener('click',()=>{ if(!renderer.xr.isPresenting) capture(); });
+document.addEventListener('pointerlockchange',()=>{ st.captured=document.pointerLockElement===canvas;
+  center.style.opacity=st.captured?'0':'1'; cross.classList.toggle('on',st.captured); });
+addEventListener('mousemove',e=>{ if(!st.captured)return; const s=0.0022;
+  yaw-=e.movementX*s; pitch-=e.movementY*s; pitch=Math.max(-1.5,Math.min(1.5,pitch)); player.rotation.y=yaw; });
+addEventListener('keydown',e=>{ const k=e.key.toLowerCase(); keys[k]=true;
+  if(k.startsWith('arrow')) e.preventDefault();
+  if(k===' '){ e.preventDefault(); rush(); }
+  else if(k==='r'){ spawn(); }
+  else if(k==='-'||k==='_'){ setDose(st.doseTarget-0.05); }
+  else if(k==='='||k==='+'){ setDose(st.doseTarget+0.05); } });
+addEventListener('keyup',e=>{ keys[e.key.toLowerCase()]=false; });
+canvas.addEventListener('wheel',e=>{ e.preventDefault(); setDose(st.doseTarget-e.deltaY*0.0006); },{passive:false});
+
+/* ---------- post-processing (desktop only) ---------- */
+const composer=new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene,camera));
+const warpPass=new ShaderPass({ uniforms:{ tDiffuse:{value:null}, uAmt:{value:0}, uTime:{value:0} },
+  vertexShader:`varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  fragmentShader:/* glsl */`
+    uniform sampler2D tDiffuse; uniform float uAmt,uTime; varying vec2 vUv;
+    void main(){ vec2 uv=vUv; vec2 c=uv-0.5; float r2=dot(c,c);
+      uv+=c*r2*uAmt*0.35; uv+=0.0035*uAmt*vec2(sin(uTime*1.3+uv.y*22.),cos(uTime*1.1+uv.x*22.));
+      float ca=0.007*uAmt;
+      vec3 col; col.r=texture2D(tDiffuse,uv+c*ca).r; col.g=texture2D(tDiffuse,uv).g; col.b=texture2D(tDiffuse,uv-c*ca).b;
+      col*=smoothstep(0.95,0.25,r2*(0.6+uAmt)); gl_FragColor=vec4(col,1.); }`,
+});
+composer.addPass(warpPass);
+
+/* ---------- minimap ---------- */
+const mapC=document.getElementById('map'), mctx=mapC.getContext('2d'), MS=150;
+function drawMap(){ const cs=MS/N; mctx.clearRect(0,0,MS,MS);
+  for(let i=0;i<N;i++)for(let j=0;j<N;j++){ const cell=cells[i][j], V=VIBES[cell.vibe];
+    const here=(i*100+j)===lastCell;
+    mctx.fillStyle=`hsla(${V.hue*360},70%,${ cell.delight?60:40 }%,${ here?0.95:0.45 })`;
+    mctx.fillRect(i*cs+1,j*cs+1,cs-2,cs-2);
+    if(cell.delight){ mctx.fillStyle='rgba(255,255,255,.9)'; mctx.beginPath();
+      mctx.arc(i*cs+cs/2, j*cs+cs/2, 2, 0, 7); mctx.fill(); } }
+  // player
+  const px=(player.position.x-OFF)/(N*S)*MS, pz=(player.position.z-OFF)/(N*S)*MS;
+  mctx.fillStyle='#fff'; mctx.beginPath(); mctx.arc(px,pz,3.5,0,7); mctx.fill();
+  const f=forwardDir(); mctx.strokeStyle='#7ce0ff'; mctx.beginPath(); mctx.moveTo(px,pz); mctx.lineTo(px+f.x*9,pz+f.z*9); mctx.stroke(); }
+
+/* ---------- VR button ---------- */
+const vrbtn=document.getElementById('vrbtn');
+if(navigator.xr){ navigator.xr.isSessionSupported('immersive-vr').then(ok=>{
+  if(ok){ const real=VRButton.createButton(renderer); vrbtn.disabled=false; vrbtn.onclick=()=>real.click(); }
+  else vrbtn.textContent='No VR'; }); } else vrbtn.textContent='No VR';
+
+/* ---------- resize ---------- */
+addEventListener('resize',()=>{ camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight); composer.setSize(innerWidth,innerHeight); });
+
+/* ---------- boot ---------- */
+genMaze(); buildMaze(); spawn(); setDose(st.doseTarget);
+
+/* ---------- loop ---------- */
+const clock=new THREE.Clock();
+const camWorld=new THREE.Vector3();
+function frame(dtForce){
+  const dt=(dtForce!=null)?dtForce:Math.min(clock.getDelta(),0.05), now=performance.now();
+  if(snapCd>0)snapCd-=dt;
+  autoTrip(now); readAudio();
+  move(dt); collide(); groundUpdate(dt); vibeUpdate(dt); venvFrame(dt);
+
+  st.dose+=(st.doseTarget-st.dose)*Math.min(1,dt*3);
+  st.peak*=Math.pow(0.0001,dt);
+
+  const presenting=renderer.xr.isPresenting;
+  camera.position.set(0, presenting?0:EYE, 0);
+  if(!presenting) camera.rotation.x=pitch;
+
+  // sky follows the viewer so it's an infinite backdrop
+  (presenting?renderer.xr.getCamera():camera).getWorldPosition(camWorld);
+  dome.position.copy(camWorld);
+
+  // push uniforms
+  const tt=(surf.uTime.value+=dt); sky.uTime.value+=dt;
+  surf.uDose.value=st.dose; surf.uHue.value=curVibe.hue; surf.uSwirl.value=curVibe.swirl;
+  surf.uTint.value.copy(curVibe.tint); surf.uPeak.value=st.peak; surf.uCam.value.copy(camWorld);
+  surf.uFogCol.value.copy(curVibe.tint).multiplyScalar(0.04); surf.uFogD.value=0.028+st.dose*0.05;
+  sky.uDose.value=st.dose; sky.uHue.value=curVibe.hue; sky.uSwirl.value=curVibe.swirl;
+  sky.uSpeed.value=1+st.dose*0.8; sky.uTint.value.copy(curVibe.tint); sky.uPeak.value=st.peak;
+
+  for(const u of delights) u(dt, surf.uTime.value, surf.uBass.value, st.dose);
+
+  drawMap();
+
+  if(presenting){ renderer.render(scene,camera); }
+  else { warpPass.uniforms.uAmt.value=(st.dose*0.9+st.peak)*st.warp; warpPass.uniforms.uTime.value=tt; composer.render(); }
+}
+renderer.setAnimationLoop(frame);
+</script>
+</body>
+</html>
